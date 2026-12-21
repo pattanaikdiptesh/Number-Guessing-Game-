@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Number Guessing Game</title>
+<meta name="claude:search" content="A number guessing game. Pick a difficulty, then guess the secret number with higher or lower hints and a limited number of tries. Animated hot/cold meter, shake and confetti effects, light and dark themes. Also known as higher or lower.">
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--text:#1d1d1b;--muted:#6b6a65;--accent:#4f46e5;--accent-text:#fff;--border:#e2e0d8;--good:#16a34a;--bad:#dc2626;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161615;--card:#222221;--text:#f1f0ec;--muted:#9a9890;--accent:#818cf8;--accent-text:#12123a;--border:#34342f;--good:#4ade80;--bad:#f87171}}
+:root[data-theme="dark"]{--bg:#161615;--card:#222221;--text:#f1f0ec;--muted:#9a9890;--accent:#818cf8;--accent-text:#12123a;--border:#34342f;--good:#4ade80;--bad:#f87171}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;min-height:100vh;display:flex;justify-content:center;padding:20px}
+.card{width:100%;max-width:420px;background:var(--card);border:1px solid var(--border);border-radius:20px;padding:24px;align-self:flex-start;margin-top:4vh}
+h1{margin:0 0 4px;font-size:1.5rem}
+.sub{color:var(--muted);margin:0 0 18px;font-size:.95rem}
+.modes{display:flex;gap:8px;margin-bottom:20px}
+.modes button{flex:1;padding:10px 4px;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:10px;font-size:.85rem;cursor:pointer}
+.modes button.on{background:var(--accent);color:var(--accent-text);border-color:var(--accent)}
+.msg{min-height:3.2em;font-size:1.15rem;font-weight:600;text-align:center;margin:8px 0 16px}
+.row{display:flex;gap:8px}
+input{flex:1;min-width:0;padding:14px;font-size:1.2rem;border:1px solid var(--border);border-radius:12px;background:var(--bg);color:var(--text);text-align:center}
+.go{padding:14px 20px;border:0;border-radius:12px;background:var(--accent);color:var(--accent-text);font-size:1rem;font-weight:600;cursor:pointer}
+.stats{display:flex;justify-content:space-between;color:var(--muted);font-size:.85rem;margin-top:16px}
+.hist{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px;min-height:30px}
+.chip{padding:4px 10px;border-radius:99px;border:1px solid var(--border);font-size:.85rem}
+.chip.hi{color:var(--bad)}.chip.lo{color:var(--accent)}.chip.win{color:var(--good);border-color:var(--good)}
+.again{width:100%;margin-top:14px;display:none}
+.card{animation:rise .5s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(24px) scale(.97)}}
+button{transition:transform .15s,filter .15s,background .2s}
+button:hover{transform:translateY(-2px);filter:brightness(1.08)}
+button:active{transform:scale(.94)}
+input{transition:border-color .2s,box-shadow .2s}
+input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 25%,transparent)}
+.chip{animation:pop .35s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop{from{transform:scale(.3);opacity:0}}
+.meter{height:14px;border-radius:99px;background:var(--border);overflow:hidden;margin:0 0 6px}
+.fill{height:100%;width:0;border-radius:99px;background:hsl(210 80% 55%);transition:width .6s cubic-bezier(.3,1.3,.5,1),background .6s}
+.temp{min-height:1.4em;text-align:center;color:var(--muted);font-size:.9rem;margin-bottom:14px}
+.shake{animation:shake .4s}
+@keyframes shake{20%{transform:translateX(-10px)}40%{transform:translateX(9px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}
+.bump{animation:bump .4s}
+@keyframes bump{40%{transform:scale(1.12)}}
+.confetti{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:5}
+.confetti i{position:absolute;top:-16px;width:8px;height:14px;border-radius:2px;animation:fall linear forwards}
+@keyframes fall{to{transform:translate(var(--dx),110vh) rotate(720deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="confetti" id="confetti"></div>
+<div class="card">
+<h1>Guess the number</h1>
+<p class="sub" id="range"></p>
+<div class="modes" id="modes"></div>
+<div class="msg" id="msg"></div>
+<div class="meter"><div class="fill" id="fill"></div></div>
+<div class="temp" id="temp"></div>
+<div class="row" id="row"><input id="in" type="number" inputmode="numeric" placeholder="Your guess"><button class="go" id="go">Guess</button></div>
+<div class="hist" id="hist"></div>
+<button class="go again" id="again">Play again</button>
+<div class="stats"><span id="left"></span><span id="best"></span></div>
+</div>
+<script>
+const MODES={Easy:{max:50,tries:10},Medium:{max:100,tries:7},Hard:{max:500,tries:9}};
+let mode="Medium",secret,tries,over,bests={};
+try{bests=JSON.parse(localStorage.getItem("ngg-best")||"{}")||{}}catch(e){bests={}}
+const $=id=>document.getElementById(id);
+function fx(el,c){el.classList.remove(c);void el.offsetWidth;el.classList.add(c)}
+function react(g){
+const p=Math.pow(1-Math.abs(g-secret)/MODES[mode].max,3);
+$("fill").style.width=Math.max(p*100,4)+"%";
+$("fill").style.background="hsl("+Math.round(210-p*210)+" 80% 55%)";
+$("temp").textContent=p>.85?"🔥 Burning hot":p>.6?"♨️ Hot":p>.35?"🌤️ Warm":p>.15?"❄️ Cool":"🥶 Freezing cold";
+fx($("row"),"shake");fx($("msg"),"bump");
+}
+function confetti(){
+const c=$("confetti");c.innerHTML="";
+for(let i=0;i<60;i++){const s=document.createElement("i");
+s.style.left=Math.random()*100+"%";
+s.style.background="hsl("+Math.random()*360+" 80% 60%)";
+s.style.animationDelay=Math.random()*.6+"s";
+s.style.animationDuration=(1.8+Math.random()*1.5)+"s";
+s.style.setProperty("--dx",(Math.random()*160-80)+"px");
+c.appendChild(s)}
+setTimeout(()=>{c.innerHTML=""},4500);
+}
+function start(){
+const m=MODES[mode];secret=1+Math.floor(Math.random()*m.max);tries=0;over=false;
+$("range").textContent="I’m thinking of a number from 1 to "+m.max+". You get "+m.tries+" tries.";
+$("msg").textContent="Make your first guess!";$("hist").innerHTML="";$("fill").style.width="0";$("temp").textContent="";$("confetti").innerHTML="";
+$("in").value="";$("in").disabled=false;$("go").disabled=false;$("again").style.display="none";
+$("in").max=m.max;render();$("in").focus();
+}
+function render(){
+$("modes").innerHTML="";
+Object.keys(MODES).forEach(k=>{const b=document.createElement("button");b.textContent=k;b.className=k===mode?"on":"";b.onclick=()=>{mode=k;start()};$("modes").appendChild(b)});
+$("left").textContent="Tries left: "+(MODES[mode].tries-tries);
+$("best").textContent=bests[mode]?"Best: "+bests[mode]+" tries":"Best: none yet";
+}
+function chip(t,c){const s=document.createElement("span");s.className="chip "+c;s.textContent=t;$("hist").appendChild(s)}
+function end(){over=true;$("in").disabled=true;$("go").disabled=true;$("again").style.display="block";render()}
+function guess(){
+if(over)return;
+const m=MODES[mode],g=parseInt($("in").value,10);
+if(isNaN(g)||g<1||g>m.max){$("msg").textContent="Enter a number from 1 to "+m.max+".";return}
+tries++;$("in").value="";
+if(g===secret){
+$("msg").textContent="🎉 Correct! You got it in "+tries+(tries===1?" try.":" tries.");chip(g,"win");$("fill").style.width="100%";$("fill").style.background="hsl(0 80% 55%)";$("temp").textContent="🔥 Bullseye!";confetti();fx($("msg"),"bump");
+if(!bests[mode]||tries<bests[mode]){bests[mode]=tries;try{localStorage.setItem("ngg-best",JSON.stringify(bests))}catch(e){}}
+end();return}
+if(g>secret){$("msg").textContent=g+" is too high ⬇️";chip(g,"hi");react(g)}
+else{$("msg").textContent=g+" is too low ⬆️";chip(g,"lo");react(g)}
+if(tries>=m.tries){$("msg").textContent="Out of tries! The number was "+secret+".";end();return}
+render();$("in").focus();
+}
+$("go").onclick=guess;$("again").onclick=start;
+$("in").addEventListener("keydown",e=>{if(e.key==="Enter")guess()});
+start();
+</script>
+</body>
+</html>
